@@ -189,28 +189,46 @@
     return parseWorkbook(wb);
   }
 
-  /** 여러 파일(예: 여러 주차 PDF)을 읽어 하나로 합친다. 요일 기본값은 나중 파일이 우선, 날짜별 칸은 모두 보존. */
+  function mondayOf(date) {
+    const d = new Date(date + 'T00:00:00Z');
+    if (!Number.isFinite(+d)) return '';
+    d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7);
+    return d.toISOString().slice(0, 10);
+  }
+
+  // Keep the first weekly template independent of later student merges.
   async function readFiles(files, weekStarts = []) {
-    let tt = null;
+    let tt = null, base;
+    const weeks = new Map();
     for (const [index, f] of files.entries()) {
       const t = await readOne(f);
-      if (!t.datedOnly) {
-        const start = weekStarts[index];
-        if (!start) throw new Error(`${f.name}: 엑셀 시간표의 주 시작일(월요일)을 지정해 주세요.`);
-        const monday = new Date(start + 'T00:00:00');
-        if (monday.getDay() !== 1) throw new Error('주 시작일은 월요일을 선택해 주세요.');
-        for (const st of t.students.values()) {
-          st.dated = {};
-          for (const [key, value] of Object.entries({...t.common, ...st.slots})) {
-            const offset = DAYS.indexOf(key[0]);
-            const day = new Date(monday); day.setDate(day.getDate() + offset);
-            const ds = `${day.getFullYear()}-${String(day.getMonth()+1).padStart(2,'0')}-${String(day.getDate()).padStart(2,'0')}`;
-            st.dated[ds + '|' + key.slice(1)] = value;
+      if (t.datedOnly) {
+        const byWeek = new Map();
+        for (const [no, st] of t.students) {
+          for (const [key, value] of Object.entries(st.dated)) {
+            const [date, period] = key.split('|');
+            const monday = mondayOf(date);
+            if (!monday) continue;
+            if (!byWeek.has(monday)) byWeek.set(monday, new Map());
+            const week = byWeek.get(monday);
+            if (!week.has(no)) week.set(no, {});
+            const day = '일월화수목금토'[new Date(date + 'T00:00:00Z').getUTCDay()];
+            week.get(no)[day + period] = value;
           }
         }
-        const end = new Date(monday); end.setDate(end.getDate()+6);
-        t.dateRange = [start, `${end.getFullYear()}-${String(end.getMonth()+1).padStart(2,'0')}-${String(end.getDate()).padStart(2,'0')}`];
-        t.datedOnly = true;
+        for (const monday of [...byWeek.keys()].sort()) {
+          const schedule = {students: byWeek.get(monday), common: {}};
+          if (!base) base = schedule;
+          weeks.set(monday, schedule);
+        }
+      } else {
+        const schedule = {students: new Map([...t.students].map(([no, st]) => [no, {...st.slots}])), common: {...t.common}};
+        if (!index) base = schedule;
+        else {
+          const start = weekStarts[index];
+          if (!start || mondayOf(start) !== start) throw new Error('추가 시간표의 월요일을 선택해 주세요.');
+          weeks.set(start, schedule);
+        }
       }
       if (!tt) { tt = t; continue; }
       for (const [no, st] of t.students) {
@@ -231,6 +249,8 @@
           : t.dateRange;
       }
     }
+    tt.base = base;
+    tt.weeks = weeks;
     tt.fileCount = files.length;
     return tt;
   }
@@ -244,15 +264,12 @@
     if (new Date(dateStr + 'T00:00:00').getDay() === 5 && [5,6,7].includes(+period)) {
       const club = tt.clubs && tt.clubs.get(no);
       if (!club || !st || club.name !== st.name) return null;
-      if (!st.dated || !Object.keys(st.dated).some(k => k.startsWith(dateStr + '|'))) return null;
       return { subject: `동아리(${club.subject})`, teacher: club.teacher };
     }
-    if (st && st.dated && st.dated[dateStr + '|' + period]) return st.dated[dateStr + '|' + period];
-    if (tt.datedOnly) return null;
-    const d = new Date(dateStr + 'T00:00:00');
-    const day = '일월화수목금토'[d.getDay()];
-    const key = day + period;
-    return (st && st.slots[key]) || tt.common[key] || null;
+    const key = '일월화수목금토'[new Date(dateStr + 'T00:00:00Z').getUTCDay()] + period;
+    const schedule = tt.weeks?.get(mondayOf(dateStr)) || tt.base;
+    if (schedule) return schedule.students.get(no)?.[key] || schedule.common[key] || null;
+    return st?.slots[key] || tt.common[key] || null;
   }
 
   window.Timetable = { readFile, readFiles, parseWorkbook, lookup, parseCell, dayPeriodFromHeader, DAYS };
