@@ -85,8 +85,8 @@
   function renderWeekFiles() {
     const host=$('#weekFiles'); host.hidden=!state.timetableFiles.length; host.replaceChildren();
     for(const entry of state.timetableFiles) {
-      const row=el('div',{class:'row gap'},el('span',{text:entry.file.name}));
-      if(!/\.pdf$/i.test(entry.file.name)) {
+      const row=el('div',{class:'row gap'},el('span',{text:(entry === state.timetableFiles[0] ? '기본 · ' : '특정 주 · ') + entry.file.name}));
+      if(entry !== state.timetableFiles[0] && !/\.pdf$/i.test(entry.file.name)) {
         const input=el('input',{type:'date',value:entry.start,'aria-label':entry.file.name+' 주 시작일'});
         input.addEventListener('change',()=>{entry.start=input.value;loadTimetable();});
         row.append(el('label',{},'주 시작일(월요일) ',input));
@@ -98,8 +98,8 @@
   async function loadTimetable() {
     const seq=++loadSeq, files=state.timetableFiles.map(x=>x.file);
     if(!files.length) {state.tt=null;$('#ttInfo').hidden=true;render();return;}
-    if(state.timetableFiles.some(x=>!/\.pdf$/i.test(x.file.name) && !x.start)) {
-      state.tt=null;$('#ttInfo').hidden=false;$('#ttInfo').className='info';$('#ttInfo').textContent='각 엑셀 파일의 주 시작일(월요일)을 지정해 주세요.';render();return;
+    if(state.timetableFiles.slice(1).some(x=>!/\.pdf$/i.test(x.file.name) && !x.start)) {
+      state.tt=null;$('#ttInfo').hidden=false;$('#ttInfo').className='info';$('#ttInfo').textContent='추가한 엑셀 파일의 주 시작일(월요일)을 지정해 주세요.';render();return;
     }
     const box = $('#ttInfo');
     box.hidden = false;
@@ -122,7 +122,8 @@
       box.replaceChildren(
         el('div', {}, el('b', { text: '✔ 시간표를 읽었습니다. ' }),
           `${tt.fileCount > 1 ? `파일 ${tt.fileCount}개 · ` : ''}학생 ${n}명 · ${tt.format} · 과목 ${tt.subjects.size}개 · 수업 칸 ${slots.size}개`),
-        ...(tt.dateRange ? [el('div', { text: `시간표 주간: ${tt.dateRange[0].replace(/-/g, '.')} ~ ${tt.dateRange[1].replace(/-/g, '.')} — 등록된 날짜만 조회합니다. 빠진 주차는 해당 주 파일을 추가해 주세요.` })] : []),
+        el('div', { text: '기본 시간표를 매주 반복합니다. 추가한 시간표는 해당 주에만 적용합니다.' }),
+
         el('div', { class: 'small', text: '파일 자체는 저장되지 않고, 이 탭의 메모리에만 있습니다.' }),
         ...(noTeacher.length ? [el('div', { class: 'warn', text: `교사 이름이 없는 과목: ${[...new Set(noTeacher)].slice(0, 8).join(', ')} — '과목-교사' 시트로 채울 수 있어요.` })] : []),
         ...tt.warnings.slice(0, 5).map(w => el('div', { class: 'warn', text: w })),
@@ -496,7 +497,7 @@
     renderResult(lastRows);
     const missing=lastRows.filter(r=>r.missing).length;
     const note=$('#limitNote');note.hidden=!missing;
-    note.textContent=missing ? `교사 또는 시간표 미확인 ${missing}행: 해당 주 시간표와 동아리 명단을 확인해 주세요.` : '';
+    note.textContent=missing ? `교사 또는 시간표 미확인 ${missing}행: 학생 번호, 해당 요일의 수업과 동아리 명단을 확인해 주세요.` : '';
   }
 
   function fileName() {
